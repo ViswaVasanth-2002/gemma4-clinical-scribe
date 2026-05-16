@@ -1,0 +1,41 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# --- Virtual environments ---
+.venv/
+venv/
+env/
+
+# --- Local config / credentials (NEVER commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+secrets.json
+
+# --- Runtime artefacts ---
+*.log
+server.log
+*.wav
+*.pdf
+*.tmp
+
+# --- Editor / OS / agent state ---
+.vscode/
+.idea/
+.DS_Store
+*.swp
+.claude/
+
+# --- Test / coverage ---
+.pytest_cache/
+.coverage
+htmlcov/

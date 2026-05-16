@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Clinical Scribe — Gemma 4 (local)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fafbfc;
+      --card: #ffffff;
+      --border: #e3e6ea;
+      --text: #1f2328;
+      --muted: #6a737d;
+      --accent: #2a6df4;
+      --accent-soft: #e6efff;
+      --danger: #d73a49;
+      --warn-bg: #fff3cd;
+      --warn-border: #ffc107;
+      --warn-text: #664d03;
+      --record: #e53935;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0e1116;
+        --card: #161b22;
+        --border: #2a313c;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #58a6ff;
+        --accent-soft: #16242e;
+        --danger: #f85149;
+        --warn-bg: #3a2e0c;
+        --warn-border: #6a5610;
+        --warn-text: #ffe69c;
+        --record: #ff5252;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { background: var(--bg); color: var(--text); }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+      max-width: 1200px;
+      margin: 24px auto;
+      padding: 0 18px;
+      line-height: 1.55;
+    }
+    header h1 { margin: 0 0 2px; font-size: 26px; letter-spacing: -0.01em; }
+    header h1 .light { color: var(--muted); font-weight: 500; font-size: 16px; }
+    .sub { color: var(--muted); margin: 0; font-size: 14px; }
+    .disclaimer {
+      margin: 12px 0 18px;
+      padding: 10px 14px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      border-radius: 8px;
+      font-size: 12.5px;
+      color: var(--warn-text);
+    }
+
+    /* ----- controls + visualizer ----- */
+    .controls {
+      display: flex; gap: 10px; align-items: center; margin: 18px 0 14px;
+      flex-wrap: wrap;
+    }
+    button {
+      font: inherit; font-size: 14px; font-weight: 500;
+      padding: 9px 16px; border-radius: 9px;
+      border: 1px solid var(--border); cursor: pointer;
+      background: var(--card); color: var(--text);
+      transition: background 0.12s, transform 0.06s, box-shadow 0.2s;
+    }
+    button:hover:not(:disabled) { background: var(--accent-soft); }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent); color: white; border-color: var(--accent);
+    }
+    button.primary:hover:not(:disabled) {
+      background: var(--accent); filter: brightness(1.08);
+    }
+    button.recording {
+      background: var(--record); border-color: var(--record); color: white;
+      box-shadow: 0 0 0 0 rgba(229, 57, 53, 0.55);
+      animation: recordingGlow 1.6s infinite;
+    }
+    @keyframes recordingGlow {
+      0%   { box-shadow: 0 0 0 0 rgba(229, 57, 53, 0.55); }
+      70%  { box-shadow: 0 0 0 14px rgba(229, 57, 53, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(229, 57, 53, 0); }
+    }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: var(--card); border: 1px solid var(--border);
+      font-size: 12.5px; color: var(--muted);
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #c7c9cd;
+      transition: background 0.2s;
+    }
+    .dot.live { background: var(--record); animation: dotPulse 1.2s infinite; }
+    .dot.processing { background: var(--accent); }
+    @keyframes dotPulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50%      { transform: scale(1.35); opacity: 0.6; }
+    }
+
+    /* ----- live audio visualizer (5 bars driven by VAD prob) ----- */
+    .viz {
+      display: inline-flex; align-items: flex-end; gap: 3px;
+      height: 24px; padding: 0 4px;
+    }
+    .viz .bar {
+      width: 4px; background: var(--accent); border-radius: 2px;
+      height: 4px; opacity: 0.35;
+      transition: height 80ms ease-out, opacity 100ms ease-out;
+    }
+    .viz.active .bar { opacity: 0.95; }
+    .viz .bar:nth-child(1) { animation-delay: 0s; }
+    .viz .bar:nth-child(2) { animation-delay: 0.08s; }
+    .viz .bar:nth-child(3) { animation-delay: 0.16s; }
+    .viz .bar:nth-child(4) { animation-delay: 0.24s; }
+    .viz .bar:nth-child(5) { animation-delay: 0.32s; }
+
+    #debug {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px; color: var(--muted); margin-left: auto;
+    }
+
+    /* ----- cards ----- */
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      background: var(--card);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    .card h2 {
+      font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--muted); margin: 0 0 10px; font-weight: 600;
+    }
+    .grid {
+      display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px;
+    }
+    @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
+
+    /* ----- transcript ----- */
+    #transcript {
+      min-height: 240px; max-height: 380px; overflow-y: auto;
+      white-space: pre-wrap; padding-right: 4px;
+    }
+    #transcript .line {
+      padding: 6px 0; border-bottom: 1px dashed var(--border);
+      animation: lineIn 0.32s ease-out;
+    }
+    @keyframes lineIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    #transcript .line:last-child { border-bottom: 0; }
+    #transcript .pending { color: var(--muted); font-style: italic; }
+    #transcript .pending::after {
+      content: " ●●●";
+      animation: dots 1.2s infinite;
+    }
+    @keyframes dots {
+      0%, 20%   { opacity: 0; }
+      50%       { opacity: 1; }
+      100%      { opacity: 0; }
+    }
+
+    /* ----- suggestions ----- */
+    #suggestions { min-height: 240px; max-height: 380px; overflow-y: auto; }
+    #suggestions .empty { color: var(--muted); font-style: italic; font-size: 13px; }
+    .sgroup { margin-bottom: 14px; }
+    .sgroup h3 {
+      font-size: 11.5px; text-transform: uppercase; color: var(--muted);
+      margin: 4px 0; letter-spacing: 0.05em; font-weight: 600;
+    }
+    .sgroup ul { margin: 4px 0 0; padding-left: 20px; font-size: 13.5px; }
+    .sgroup li { margin: 4px 0; }
+    .stamp { font-size: 11px; color: var(--muted); font-weight: normal; text-transform: none; letter-spacing: 0; margin-left: 6px; }
+
+    /* ----- SOAP ----- */
+    .note { margin-top: 16px; }
+    .soap { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 780px) { .soap { grid-template-columns: 1fr; } }
+    .soap section {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
+      padding: 12px 14px;
+      animation: noteIn 0.4s ease-out;
+    }
+    @keyframes noteIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .soap section h3 { margin: 0 0 6px; font-size: 12px; color: var(--accent); letter-spacing: 0.04em; }
+    .soap section p { margin: 0; white-space: pre-wrap; font-size: 14px; }
+
+    /* ----- records & chat ----- */
+    .chat { margin-top: 16px; }
+    .upload-row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+    .drop {
+      flex: 1 1 360px; min-height: 80px; padding: 14px;
+      border: 2px dashed var(--border); border-radius: 10px;
+      background: var(--bg);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 4px; color: var(--muted); font-size: 13px;
+      transition: border-color 0.15s, background 0.15s;
+      cursor: pointer; text-align: center;
+    }
+    .drop.dragover { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+    .drop strong { color: var(--text); }
+    .docs {
+      flex: 1 1 240px; min-height: 80px; max-height: 160px; overflow-y: auto;
+      border: 1px solid var(--border); border-radius: 10px; padding: 8px;
+      background: var(--bg);
+    }
+    .docs .empty { color: var(--muted); font-style: italic; font-size: 13px; padding: 6px; }
+    .doc {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 6px 8px; border-radius: 6px;
+      font-size: 13px;
+    }
+    .doc:hover { background: var(--accent-soft); }
+    .doc .meta { color: var(--muted); font-size: 11.5px; }
+    .doc button { padding: 4px 8px; font-size: 12px; }
+
+    .chat-history {
+      margin-top: 12px; min-height: 140px; max-height: 380px; overflow-y: auto;
+      padding: 4px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .chat-history .msg {
+      max-width: 78%; padding: 9px 13px; border-radius: 14px; font-size: 14px;
+      white-space: pre-wrap; word-wrap: break-word;
+      animation: lineIn 0.25s ease-out;
+    }
+    .chat-history .msg.user {
+      background: var(--accent); color: white; align-self: flex-end;
+      border-bottom-right-radius: 4px;
+    }
+    .chat-history .msg.assistant {
+      background: var(--bg); border: 1px solid var(--border); align-self: flex-start;
+      border-bottom-left-radius: 4px;
+    }
+    .chat-history .msg.thinking { color: var(--muted); font-style: italic; }
+    .chat-input {
+      display: flex; gap: 8px; margin-top: 10px;
+    }
+    .chat-input input {
+      flex: 1; font: inherit; font-size: 14px;
+      padding: 10px 14px;
+      border: 1px solid var(--border); border-radius: 9px;
+      background: var(--bg); color: var(--text);
+    }
+    .chat-input input:focus {
+      outline: none; border-color: var(--accent); background: var(--card);
+    }
+    .empty-block {
+      color: var(--muted); font-style: italic; font-size: 13px; padding: 10px 0;
+    }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--card);
+      font-size: 11.5px; color: var(--muted); vertical-align: middle;
+      margin-left: 8px;
+    }
+    .badge .bdot { width: 7px; height: 7px; border-radius: 50%; background: #c7c9cd; }
+    .badge.ok { color: #1f7a3a; border-color: #b7e4c7; background: #ecfbe9; }
+    .badge.ok .bdot { background: #1f7a3a; }
+    @media (prefers-color-scheme: dark) {
+      .badge.ok { color: #6ee7a7; border-color: #1d4a31; background: #0d1f15; }
+      .badge.ok .bdot { background: #6ee7a7; }
+    }
+    .grounded-footer {
+      margin-top: 6px; font-size: 11px; color: var(--muted);
+      display: flex; align-items: center; gap: 5px;
+    }
+    .toggle {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12.5px; color: var(--muted);
+      cursor: pointer; user-select: none;
+    }
+    .toggle input { accent-color: var(--accent); cursor: pointer; }
+
+    #error {
+      margin: 12px 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #fee0e0; border: 1px solid var(--danger); color: var(--danger);
+      font-size: 13px; display: none; white-space: pre-wrap;
+    }
+    @media (prefers-color-scheme: dark) {
+      #error { background: #3a1414; color: #ffb4b4; }
+    }
+  </style>
+
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.30/dist/bundle.min.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Clinical Scribe <span class="light">— local Gemma 4 E4B (8-bit MLX)</span> <span class="badge" id="ekaBadge" title="Status of Eka MCP grounding"><span class="bdot"></span><span id="ekaBadgeText">Eka MCP: …</span></span></h1>
+    <p class="sub">Live transcription · SOAP note generation · clinical suggestions · records-aware chat · grounded with Eka MCP</p>
+    <div class="disclaimer">
+      ⚠️ <strong>Informational only.</strong> This tool is a research prototype using a small on-device language model. It is not a medical device and is not validated for diagnostic use. All notes, suggestions, and chat answers must be reviewed by a licensed clinician before any clinical action.
+    </div>
+  </header>
+
+  <div id="error"></div>
+
+  <div class="controls">
+    <button id="startBtn" class="primary">● Start consultation</button>
+    <button id="stopBtn" disabled>Stop &amp; generate note</button>
+    <button id="resetBtn" disabled>Reset</button>
+    <span class="status-pill">
+      <span class="dot" id="dot"></span>
+      <span id="statusText">idle</span>
+    </span>
+    <span class="viz" id="viz" aria-hidden="true">
+      <span class="bar"></span><span class="bar"></span><span class="bar"></span><span class="bar"></span><span class="bar"></span>
+    </span>
+    <span id="debug"></span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Live transcript</h2>
+      <div id="transcript"></div>
+    </div>
+    <div class="card">
+      <h2>Clinical suggestions<span class="stamp" id="sugStamp"></span></h2>
+      <div id="suggestions"><div class="empty">Suggestions will appear here after a few exchanges.</div></div>
+    </div>
+  </div>
+
+  <div class="note card">
+    <h2>SOAP note</h2>
+    <div id="note">
+      <div class="empty-block">Click <em>Stop &amp; generate note</em> to produce a SOAP-format clinical note from the consultation.</div>
+    </div>
+  </div>
+
+  <div class="chat card">
+    <h2>Patient records &amp; chat</h2>
+    <div class="upload-row">
+      <label class="drop" id="drop">
+        <strong>Drop or click to upload medical records</strong>
+        <span>PDF, TXT, or Markdown — up to 5 MB each. Used as context for chat.</span>
+        <input type="file" id="fileInput" multiple accept=".pdf,.txt,.md,.markdown" hidden />
+      </label>
+      <div class="docs" id="docs">
+        <div class="empty">No records uploaded yet.</div>
+      </div>
+    </div>
+
+    <div class="chat-history" id="chatHistory">
+      <div class="empty-block">Ask anything about the consultation or uploaded records. Chat works any time — best after a transcript exists or records are uploaded.</div>
+    </div>
+
+    <div class="chat-input">
+      <input id="chatInput" type="text" placeholder="Ask about the consultation, request differentials, summarize a record…" autocomplete="off" />
+      <button id="sendBtn" class="primary">Send</button>
+    </div>
+    <label class="toggle" style="margin-top:8px" id="groundToggleWrap">
+      <input type="checkbox" id="groundToggle" checked disabled />
+      <span id="groundToggleLabel">Ground answers with Eka MCP (disabled — no credentials)</span>
+    </label>
+  </div>
+
+  <script>
+  (function () {
+    const $ = (id) => document.getElementById(id);
+    const startBtn = $("startBtn"), stopBtn = $("stopBtn"), resetBtn = $("resetBtn");
+    const dot = $("dot"), statusText = $("statusText");
+    const transcriptEl = $("transcript"), suggestionsEl = $("suggestions"), sugStampEl = $("sugStamp");
+    const noteEl = $("note"), errorEl = $("error"), debugEl = $("debug");
+    const vizEl = $("viz"), vizBars = vizEl.querySelectorAll(".bar");
+    const drop = $("drop"), fileInput = $("fileInput"), docsEl = $("docs");
+    const chatHistoryEl = $("chatHistory"), chatInput = $("chatInput"), sendBtn = $("sendBtn");
+    const ekaBadge = $("ekaBadge"), ekaBadgeText = $("ekaBadgeText");
+    const groundToggle = $("groundToggle"), groundToggleLabel = $("groundToggleLabel");
+
+    let ws = null;
+    let micvad = null;
+    let recording = false;
+    let pendingChunks = 0;
+    let waitingForNote = false;
+    let utteranceCount = 0;
+    let lastSuggestUtteranceCount = 0;
+    let suggestTimer = null;
+    let smoothedLevel = 0;
+    let documentsByName = new Map(); // filename -> {chars, preview}
+    let waitingForChat = false;
+
+    let frameCount = 0, speechEvents = 0, maxProb = 0;
+    function updateDebug() {
+      debugEl.textContent = `frames:${frameCount} p̂:${maxProb.toFixed(2)} speech:${speechEvents} chunks:${pendingChunks}`;
+    }
+
+    window.addEventListener("error", (e) => showError("JS error: " + (e.message || e.error)));
+    window.addEventListener("unhandledrejection", (e) => showError("Promise rejection: " + (e.reason && e.reason.message || e.reason)));
+
+    function showError(msg) {
+      errorEl.style.display = "block";
+      errorEl.textContent = String(msg);
+      console.error(msg);
+    }
+
+    function setStatus(text, state = "idle") {
+      statusText.textContent = text;
+      dot.classList.remove("live", "processing");
+      if (state === "live") dot.classList.add("live");
+      if (state === "processing") dot.classList.add("processing");
+    }
+
+    function setVizLevel(level) {
+      // level ∈ [0,1]; smoothed
+      smoothedLevel += (level - smoothedLevel) * 0.35;
+      vizEl.classList.toggle("active", smoothedLevel > 0.08);
+      const heights = [0.55, 0.85, 1.0, 0.75, 0.5]; // bell shape
+      const wobble = () => 0.85 + Math.random() * 0.3;
+      vizBars.forEach((bar, i) => {
+        const h = Math.max(4, smoothedLevel * 22 * heights[i] * wobble());
+        bar.style.height = h + "px";
+      });
+    }
+
+    function appendTranscriptLine(text) {
+      utteranceCount += 1;
+      const div = document.createElement("div");
+      div.className = "line";
+      div.textContent = text;
+      transcriptEl.appendChild(div);
+      transcriptEl.scrollTop = transcriptEl.scrollHeight;
+    }
+    function showPendingPlaceholder() {
+      if (!transcriptEl.querySelector(".pending")) {
+        const el = document.createElement("div");
+        el.className = "line pending";
+        el.textContent = "transcribing";
+        transcriptEl.appendChild(el);
+      }
+    }
+    function clearPendingPlaceholderIfDone() {
+      if (pendingChunks <= 0) {
+        const el = transcriptEl.querySelector(".pending");
+        if (el) el.remove();
+      }
+    }
+
+    function renderSuggestions(payload) {
+      const qs = payload.questions || [];
+      const dx = payload.differential || [];
+      sugStampEl.textContent = "· updated " + new Date().toLocaleTimeString();
+      if (!qs.length && !dx.length) {
+        suggestionsEl.innerHTML = '<div class="empty">(model returned no suggestions for this transcript yet)</div>';
+        return;
+      }
+      let html = "";
+      if (qs.length) {
+        html += '<div class="sgroup"><h3>Follow-up questions</h3><ul>';
+        for (const q of qs) html += `<li>${escapeHtml(q)}</li>`;
+        html += "</ul></div>";
+      }
+      if (dx.length) {
+        html += '<div class="sgroup"><h3>Differential considerations</h3><ul>';
+        for (const d of dx) {
+          const cond = escapeHtml(d.condition || "");
+          const rat = escapeHtml(d.rationale || "");
+          html += `<li><strong>${cond}</strong>${rat ? " — " + rat : ""}</li>`;
+        }
+        html += "</ul></div>";
+      }
+      suggestionsEl.innerHTML = html;
+    }
+
+    function renderNote(soap) {
+      const order = ["Subjective", "Objective", "Assessment", "Plan"];
+      let html = '<div class="soap">';
+      for (const k of order) {
+        const v = (soap && soap[k]) ? soap[k] : "(empty)";
+        html += `<section><h3>${k}</h3><p>${escapeHtml(v)}</p></section>`;
+      }
+      html += "</div>";
+      noteEl.innerHTML = html;
+    }
+
+    function renderDocs() {
+      if (documentsByName.size === 0) {
+        docsEl.innerHTML = '<div class="empty">No records uploaded yet.</div>';
+        return;
+      }
+      let html = "";
+      for (const [name, info] of documentsByName.entries()) {
+        const chars = info.chars || 0;
+        html += `<div class="doc" data-name="${escapeAttr(name)}">
+          <div>
+            <div>${escapeHtml(name)}</div>
+            <div class="meta">${chars.toLocaleString()} chars extracted</div>
+          </div>
+          <button data-remove="${escapeAttr(name)}">Remove</button>
+        </div>`;
+      }
+      docsEl.innerHTML = html;
+      docsEl.querySelectorAll("button[data-remove]").forEach((btn) => {
+        btn.addEventListener("click", () => removeDoc(btn.dataset.remove));
+      });
+    }
+
+    function appendChat(role, text, opts = {}) {
+      const wrap = document.createElement("div");
+      wrap.style.display = "flex";
+      wrap.style.flexDirection = "column";
+      wrap.style.alignItems = role === "user" ? "flex-end" : "flex-start";
+      const div = document.createElement("div");
+      div.className = "msg " + role + (opts.thinking ? " thinking" : "");
+      div.textContent = text;
+      wrap.appendChild(div);
+      if (opts.grounded && opts.sources && opts.sources.length) {
+        const f = document.createElement("div");
+        f.className = "grounded-footer";
+        f.textContent = "🔍 grounded with Eka MCP · " + opts.sources.join(", ");
+        wrap.appendChild(f);
+      }
+      if (chatHistoryEl.querySelector(".empty-block")) chatHistoryEl.innerHTML = "";
+      chatHistoryEl.appendChild(wrap);
+      chatHistoryEl.scrollTop = chatHistoryEl.scrollHeight;
+      return wrap;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+    }
+    function escapeAttr(s) { return escapeHtml(s); }
+
+    function floatToWav(float32, sampleRate) {
+      const len = float32.length;
+      const buf = new ArrayBuffer(44 + len * 2);
+      const view = new DataView(buf);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, "RIFF"); view.setUint32(4, 36 + len * 2, true);
+      writeStr(8, "WAVE"); writeStr(12, "fmt ");
+      view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+      writeStr(36, "data"); view.setUint32(40, len * 2, true);
+      let off = 44;
+      for (let i = 0; i < len; i++) {
+        const s = Math.max(-1, Math.min(1, float32[i]));
+        view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        off += 2;
+      }
+      return new Blob([buf], { type: "audio/wav" });
+    }
+
+    function maybeRequestSuggestions() {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (utteranceCount <= lastSuggestUtteranceCount) return;
+      if (pendingChunks > 0) return;
+      lastSuggestUtteranceCount = utteranceCount;
+      ws.send(JSON.stringify({ action: "suggest" }));
+    }
+
+    // -------- WebSocket lifecycle --------
+    async function ensureWs() {
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return ws;
+      return new Promise((resolve, reject) => {
+        const proto = location.protocol === "https:" ? "wss" : "ws";
+        ws = new WebSocket(`${proto}://${location.host}/ws`);
+        ws.binaryType = "arraybuffer";
+        ws.onopen = () => resolve(ws);
+        ws.onerror = (e) => { showError("WebSocket error — is the server running?"); reject(e); };
+        ws.onclose = () => {
+          if (waitingForNote) noteEl.innerHTML = '<div class="empty-block" style="color:#c33">connection closed before note returned</div>';
+          if (waitingForChat) waitingForChat = false;
+          ws = null;
+        };
+        ws.onmessage = onWsMessage;
+      });
+    }
+
+    function onWsMessage(ev) {
+      let payload;
+      try { payload = JSON.parse(ev.data); } catch { return; }
+      switch (payload.type) {
+        case "transcript":
+          pendingChunks = Math.max(0, pendingChunks - 1);
+          updateDebug();
+          clearPendingPlaceholderIfDone();
+          if (payload.text) appendTranscriptLine(payload.text);
+          break;
+        case "suggestions":
+          renderSuggestions(payload);
+          break;
+        case "note":
+          waitingForNote = false;
+          renderNote(payload.soap || {});
+          finalizeStop();
+          break;
+        case "upload_ack":
+          if (payload.error) {
+            showError(`Upload of ${payload.filename}: ${payload.error}`);
+          } else {
+            documentsByName.set(payload.filename, { chars: payload.chars, preview: payload.preview });
+            renderDocs();
+          }
+          break;
+        case "remove_ack":
+          documentsByName.delete(payload.filename);
+          renderDocs();
+          break;
+        case "chat": {
+          waitingForChat = false;
+          const thinking = chatHistoryEl.querySelector(".thinking");
+          if (thinking && thinking.parentElement) thinking.parentElement.remove();
+          appendChat("assistant", payload.text, { grounded: !!payload.grounded, sources: payload.sources || [] });
+          sendBtn.disabled = false;
+          chatInput.disabled = false;
+          break;
+        }
+        case "reset_ack":
+          break;
+        case "error":
+          showError("server: " + payload.text);
+          if (waitingForChat) {
+            waitingForChat = false;
+            const t = chatHistoryEl.querySelector(".thinking");
+            if (t) t.remove();
+            sendBtn.disabled = false;
+            chatInput.disabled = false;
+          }
+          break;
+      }
+    }
+
+    // -------- recording --------
+    async function start() {
+      errorEl.style.display = "none";
+      if (typeof vad === "undefined" || !vad.MicVAD) {
+        showError("VAD library failed to load. Hard-refresh the page.");
+        return;
+      }
+      startBtn.disabled = true;
+      startBtn.classList.add("recording");
+      stopBtn.disabled = false;
+      resetBtn.disabled = false;
+      transcriptEl.innerHTML = "";
+      suggestionsEl.innerHTML = '<div class="empty">Listening — suggestions update every ~30s.</div>';
+      sugStampEl.textContent = "";
+      noteEl.innerHTML = '<div class="empty-block">Click <em>Stop &amp; generate note</em> to produce a SOAP-format clinical note.</div>';
+      pendingChunks = 0; waitingForNote = false;
+      utteranceCount = 0; lastSuggestUtteranceCount = 0;
+      frameCount = 0; speechEvents = 0; maxProb = 0; updateDebug();
+      recording = true;
+
+      await ensureWs();
+      ws.send(JSON.stringify({ action: "reset" }));
+      // chat history wipe (uploads are also wiped server-side by reset, mirror that here)
+      chatHistoryEl.innerHTML = '<div class="empty-block">Ask anything about the consultation or uploaded records.</div>';
+      documentsByName.clear();
+      renderDocs();
+
+      setStatus("requesting mic…", "processing");
+      try {
+        micvad = await vad.MicVAD.new({
+          baseAssetPath: "https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.30/dist/",
+          onnxWASMBasePath: "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/",
+          model: "legacy",
+          positiveSpeechThreshold: 0.35,
+          negativeSpeechThreshold: 0.25,
+          minSpeechMs: 250,
+          redemptionMs: 900,
+          preSpeechPadMs: 300,
+          onFrameProcessed: (probs) => {
+            frameCount += 1;
+            const p = (probs && typeof probs.isSpeech === "number") ? probs.isSpeech : 0;
+            if (p > maxProb) maxProb = p;
+            setVizLevel(p);
+            if (frameCount % 5 === 0) updateDebug();
+          },
+          onSpeechStart: () => { speechEvents += 1; updateDebug(); setStatus("speaking", "live"); },
+          onSpeechEnd: (audio) => {
+            setStatus("processing…", "processing");
+            const blob = floatToWav(audio, 16000);
+            blob.arrayBuffer().then((ab) => {
+              if (ws && ws.readyState === WebSocket.OPEN) {
+                pendingChunks += 1; updateDebug();
+                showPendingPlaceholder();
+                ws.send(ab);
+              }
+            });
+          },
+          onVADMisfire: () => setStatus("listening…", "live"),
+        });
+        await micvad.start();
+        setStatus("listening…", "live");
+        suggestTimer = setInterval(maybeRequestSuggestions, 30000);
+      } catch (e) {
+        showError("VAD/mic init failed: " + (e && e.message ? e.message : e));
+        await stop();
+      }
+    }
+
+    async function stop() {
+      stopBtn.disabled = true;
+      startBtn.classList.remove("recording");
+      recording = false;
+      setVizLevel(0);
+      setStatus("finalizing…", "processing");
+      if (suggestTimer) { clearInterval(suggestTimer); suggestTimer = null; }
+      if (micvad) {
+        try { micvad.pause(); } catch {}
+        try { if (micvad.destroy) micvad.destroy(); } catch {}
+      }
+      if (utteranceCount > 0 && ws && ws.readyState === WebSocket.OPEN) {
+        waitingForNote = true;
+        noteEl.innerHTML = '<div class="empty-block">Generating SOAP note…</div>';
+        ws.send(JSON.stringify({ action: "finalize" }));
+      } else {
+        if (utteranceCount === 0) noteEl.innerHTML = '<div class="empty-block">(nothing was transcribed)</div>';
+        finalizeStop();
+      }
+    }
+
+    function finalizeStop() {
+      if (waitingForNote) return;
+      setStatus("ready for chat", "processing");
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      // WS stays open for chat use; don't close.
+      micvad = null;
+    }
+
+    function reset() {
+      transcriptEl.innerHTML = "";
+      suggestionsEl.innerHTML = '<div class="empty">Suggestions will appear here after a few exchanges.</div>';
+      sugStampEl.textContent = "";
+      noteEl.innerHTML = '<div class="empty-block">Click <em>Stop &amp; generate note</em> to produce a SOAP-format clinical note.</div>';
+      chatHistoryEl.innerHTML = '<div class="empty-block">Ask anything about the consultation or uploaded records.</div>';
+      documentsByName.clear();
+      renderDocs();
+      utteranceCount = 0; lastSuggestUtteranceCount = 0;
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: "reset" }));
+      resetBtn.disabled = true;
+      setStatus("idle", "idle");
+    }
+
+    // -------- uploads --------
+    const MAX_BYTES = 5 * 1024 * 1024;
+    async function uploadFiles(files) {
+      await ensureWs();
+      for (const f of files) {
+        if (f.size > MAX_BYTES) {
+          showError(`${f.name} is ${(f.size/1024/1024).toFixed(1)} MB — exceeds 5 MB limit`);
+          continue;
+        }
+        const buf = await f.arrayBuffer();
+        const b64 = arrayBufferToBase64(buf);
+        ws.send(JSON.stringify({ action: "upload_record", filename: f.name, content_b64: b64 }));
+      }
+    }
+    function arrayBufferToBase64(buf) {
+      let binary = "";
+      const bytes = new Uint8Array(buf);
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      return btoa(binary);
+    }
+    function removeDoc(name) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ action: "remove_record", filename: name }));
+      } else {
+        documentsByName.delete(name);
+        renderDocs();
+      }
+    }
+
+    drop.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files.length) uploadFiles(e.target.files).catch(showError);
+      fileInput.value = "";
+    });
+    ;["dragenter", "dragover"].forEach((ev) =>
+      drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("dragover"); })
+    );
+    ;["dragleave", "drop"].forEach((ev) =>
+      drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("dragover"); })
+    );
+    drop.addEventListener("drop", (e) => {
+      if (e.dataTransfer && e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files).catch(showError);
+    });
+
+    // -------- chat --------
+    async function sendChat() {
+      const msg = chatInput.value.trim();
+      if (!msg) return;
+      await ensureWs();
+      appendChat("user", msg);
+      chatInput.value = "";
+      chatInput.disabled = true;
+      sendBtn.disabled = true;
+      waitingForChat = true;
+      appendChat("assistant", "thinking…", { thinking: true });
+      ws.send(JSON.stringify({
+        action: "chat",
+        message: msg,
+        use_grounding: groundToggle.checked && !groundToggle.disabled,
+      }));
+    }
+    sendBtn.addEventListener("click", () => sendChat().catch(showError));
+    chatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat().catch(showError); }
+    });
+
+    startBtn.addEventListener("click", () => { start().catch((e) => showError("start failed: " + e)); });
+    stopBtn.addEventListener("click", () => { stop().catch((e) => showError("stop failed: " + e)); });
+    resetBtn.addEventListener("click", reset);
+
+    if (typeof vad === "undefined" || !vad.MicVAD) {
+      showError("VAD library not available. CDN script may have failed to load.");
+    }
+
+    // baseline level so bars sit at 4px
+    setVizLevel(0);
+
+    // Eka MCP status badge
+    fetch("/status")
+      .then((r) => r.json())
+      .then((s) => {
+        const eka = s.eka || {};
+        if (eka.enabled) {
+          ekaBadge.classList.add("ok");
+          ekaBadgeText.textContent = "Eka MCP: connected";
+          ekaBadge.title = "Tools: " + (eka.tools || []).join(", ");
+          groundToggle.disabled = false;
+          groundToggleLabel.textContent = "Ground answers with Eka MCP";
+        } else {
+          ekaBadgeText.textContent = "Eka MCP: " + (eka.status || "disabled");
+          ekaBadge.title = eka.status || "";
+        }
+      })
+      .catch(() => {
+        ekaBadgeText.textContent = "Eka MCP: status unknown";
+      });
+  })();
+  </script>
+</body>
+</html>

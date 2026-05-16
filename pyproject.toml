@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clinical-scribe"
+version = "0.1.0"
+description = "On-device clinical scribe with live transcription, SOAP notes, clinical suggestions, and Eka MCP-grounded chat — powered by Gemma 4 E4B via MLX."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Clinical Scribe contributors" }]
+keywords = ["clinical", "ai", "transcription", "gemma", "mlx", "mcp", "eka", "soap", "medical"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS :: MacOS X",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "mlx-vlm>=0.3",
+    "soundfile>=0.12",
+    "numpy>=1.26",
+    "pypdf>=4.0",
+]
+
+[project.optional-dependencies]
+# Install with `pip install -e ".[eka]"` to enable grounded answers via Eka MCP.
+eka = [
+    "mcp>=1.27",
+    "eka_mcp_server>=0.3",
+]
+
+[project.scripts]
+clinical-scribe = "clinical_scribe.__main__:main"
+
+[project.urls]
+"Source" = "https://github.com/ViswaVasanth-2002/gemma4-clinical-scribe"
+"Issues" = "https://github.com/ViswaVasanth-2002/gemma4-clinical-scribe/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+clinical_scribe = ["static/*", "static/**/*"]
